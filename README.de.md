@@ -10,7 +10,7 @@ Die CCU wird per XML-RPC angebunden, Zustandsänderungen kommen per Event-Callba
 
 **Homebridge v2:** Das Plugin ist für **Homebridge v2** gebaut und läuft damit (getestet mit Homebridge 2.4.0 auf Node.js 22 und 26). Es nutzt die aktuellen APIs von Homebridge v2 / HAP-NodeJS (`onGet`/`onSet`-Handler, `HapStatusError`) und keine veralteten Aufrufe; im Testlog gibt es keine Deprecation-Warnungen. Homebridge 1.9+ ist in den `engines` als unterstützt eingetragen, durch den automatischen Test abgedeckt ist aber nur v2.
 
-**Status:** frühe Version (0.1.1). Der Ende-zu-Ende-Test läuft gegen eine echte Homebridge 2.x und eine *simulierte* CCU. Gegen echte Hardware ist das Plugin noch nicht breit getestet. Fehlerberichte mit Log sind willkommen.
+**Status:** frühe Version (0.1.3). Der Ende-zu-Ende-Test läuft gegen eine echte Homebridge 2.x und eine *simulierte* CCU. Gegen echte Hardware ist das Plugin noch nicht breit getestet. Fehlerberichte mit Log sind willkommen.
 
 ## Inhalt
 
@@ -45,12 +45,14 @@ Die CCU wird per XML-RPC angebunden, Zustandsänderungen kommen per Event-Callba
 | Dimmer (Licht) | `DIMMER`, `DIMMER_VIRTUAL_RECEIVER` | HM-LC-Dim1T-FM, HmIP-BDT, HmIP-FDT |
 | Rollladen / Jalousie (optional als Fenster) | `BLIND`, `BLIND_VIRTUAL_RECEIVER`, `SHUTTER_VIRTUAL_RECEIVER` | HM-LC-Bl1-FM, HmIP-BROLL, HmIP-FROLL, HmIP-BBL |
 | Kontaktsensor | `SHUTTER_CONTACT`, `ROTARY_HANDLE_SENSOR`, `ROTARY_HANDLE_TRANSCEIVER` | HM-Sec-SC, HM-Sec-RHS, HmIP-SWDO, HmIP-SRH |
-| Thermostat | `CLIMATECONTROL_RT_TRANSCEIVER`, `HEATING_CLIMATECONTROL_TRANSCEIVER`, `THERMALCONTROL_TRANSMIT` | HM-CC-RT-DN, HmIP-eTRV, HmIP-WTH, HmIP-STH |
+| Thermostat | `CLIMATECONTROL_RT_TRANSCEIVER`, `HEATING_CLIMATECONTROL_TRANSCEIVER`, `THERMALCONTROL_TRANSMIT`, `CLIMATECONTROL_REGULATOR` | HM-CC-RT-DN, HM-CC-TC, HM-TC-IT-WM-W-EU, HmIP-eTRV, HmIP-WTH, HmIP-STH |
 | Schalter (per ReGa) | Systemvariablen (Logikwert), CUxD-Kanäle | `Anwesenheit`, `CUxD.CUX0200001:1` |
 
 Welche Kanäle eingebunden werden, entscheidet das Plugin anhand der Parameterbeschreibung der CCU (zum Beispiel nur Kanäle mit schreibbarem `STATE` oder `LEVEL`). Die Gerätenamen in der Tabelle sind Beispiele für Kanaltypen, keine geprüfte Kompatibilitätsliste.
 
 **Thermostate:** *Aus* entspricht der Mindesttemperatur, *Heizen* ist manuell, *Auto* schaltet in den Automatikbetrieb. Bei HmIP wird `CONTROL_MODE` genutzt, beim HM-CC-RT-DN `AUTO_MODE`/`MANU_MODE`. Das Verstellen der Solltemperatur wird entprellt, damit der HomeKit-Regler die CCU nicht mit Befehlen flutet.
+
+**HM-CC-TC (und kompatible Wandthermostate):** Das Gerät besteht aus zwei Kanälen. Das Plugin nimmt den Sollwert von Kanal 2 (`CLIMATECONTROL_REGULATOR`) und Temperatur und Luftfeuchte vom Nachbarkanal 1 (`WEATHER`) und zeigt sie als ein Thermostat. Das Gerät hat keine Ventilstellung und keinen Automatikmodus, den HomeKit umschalten könnte: *Aus* setzt das Minimum von 6 °C, und der Heizstatus steht auf *Heizen*, solange die Temperatur unter dem Sollwert liegt. Im Gewerke-Filter und bei `include`/`exclude` gilt die Adresse von Kanal 2 (oder des Geräts).
 
 **Rollläden:** Die Position wird 1:1 übernommen (100 % = offen). Fahrtrichtung kommt aus `ACTIVITY_STATE` (HmIP) beziehungsweise `WORKING`/`DIRECTION` (HM).
 
@@ -59,7 +61,7 @@ Welche Kanäle eingebunden werden, entscheidet das Plugin anhand der Parameterbe
 - **Homebridge v2** (getestet mit 2.4.0); Homebridge 1.9+ ist als unterstützt eingetragen, aber nicht von den Tests abgedeckt. Node.js 20.18 oder neuer (getestet mit 22 und 26)
 - Eine CCU3 oder OpenCCU (RaspberryMatic/CCU2 sollten genauso funktionieren)
 - Firewall der CCU (*Einstellungen > Systemsteuerung > Sicherheit > Firewall*):
-  - **Homematic XML-RPC API** auf *Vollzugriff* oder *Eingeschränkt*. Bei *Eingeschränkt* die IP der Homebridge eintragen und die Ports **2001** (Funk) und **2010** (HmIP) freigeben, bei Wired zusätzlich **2000**.
+  - **Homematic XML-RPC API** auf *Vollzugriff* oder *Eingeschränkt*. Bei *Eingeschränkt* die IP der Homebridge eintragen und die Ports **2001** (Funk) und **2010** (HmIP) freigeben, bei Wired zusätzlich **2000**, für Heizungsgruppen (`virtualDevices`) **9292**.
   - **Remote Homematic-Script API** für Kanalnamen, Systemvariablen und CUxD (Port **8181**). Ohne sie läuft das Plugin trotzdem, die Geräte heißen dann nach Typ und Adresse.
 - Die CCU baut die Verbindung zurück zu Homebridge auf: TCP-Port `callbackPort` (Standard **9190**) muss von der CCU aus erreichbar sein. Bei Docker oder Firewall auf dem Homebridge-Host beachten.
 - Eine aktivierte Authentifizierung an der CCU (Benutzer/Passwort für XML-RPC und ReGa) wird noch nicht unterstützt.
@@ -105,13 +107,13 @@ Wenn du die Paketdatei schon hast (zum Beispiel aus einem GitHub-Release):
 
 ```bash
 # Homebridge-Image / hb-service
-sudo hb-service add ./homebridge-homematic-ccu-0.1.1.tgz
+sudo hb-service add ./homebridge-homematic-ccu-0.1.3.tgz
 
 # Homebridge per npm global installiert
-sudo npm install -g ./homebridge-homematic-ccu-0.1.1.tgz
+sudo npm install -g ./homebridge-homematic-ccu-0.1.3.tgz
 ```
 
-Docker (`homebridge/homebridge`): Paket in das `/homebridge`-Volume legen und im Container `cd /homebridge && npm install ./homebridge-homematic-ccu-0.1.1.tgz` ausführen.
+Docker (`homebridge/homebridge`): Paket in das `/homebridge`-Volume legen und im Container `cd /homebridge && npm install ./homebridge-homematic-ccu-0.1.3.tgz` ausführen.
 
 ### Direkt von GitHub
 
@@ -157,6 +159,7 @@ Ausführlicheres Beispiel:
 | `bidcosRf` | Boolean | `true` | Funkgeräte (Port 2001) |
 | `hmipRf` | Boolean | `true` | HomeMatic IP (Port 2010) |
 | `bidcosWired` | Boolean | `false` | Wired-Geräte (Port 2000) |
+| `virtualDevices` | Boolean | `false` | Heizungsgruppen und andere virtuelle Geräte der CCU (Schnittstelle *VirtualDevices*, Port 9292) |
 | `useReGaNames` | Boolean | `true` | Kanalnamen aus der CCU übernehmen (Port 8181) |
 | `functions` | Liste | leer | Nur Kanäle einbinden, die diesen Gewerken in der CCU zugeordnet sind; leer = kein Gewerke-Filter (benötigt Port 8181) |
 | `include` | Liste | leer | Diese Geräte/Kanäle einbinden. Ohne `functions`: nur diese (leer = alle unterstützten). Mit `functions`: zusätzlich zu den Gewerken |
@@ -194,6 +197,7 @@ Mit `functions` werden nur die Kanäle eingebunden, die in der CCU bestimmten **
 - Systemvariablen (`variables`) und CUxD-Kanäle (`cuxdSwitches`) werden einzeln aufgelistet und sind vom Gewerke-Filter nicht betroffen.
 - Wird ein Gewerk nicht gefunden, listet das Log die in der CCU vorhandenen Gewerke auf.
 - Zum Lesen der Gewerke wird die *Remote Homematic-Script API* (Port 8181) gebraucht. Lassen sie sich nicht lesen, wird nach Gewerk nichts eingebunden, vorhandene Accessories bleiben erhalten und das Plugin versucht es nach 60 Sekunden erneut.
+- Heizungsgruppen der CCU (Adressen wie `INT0000001:1`) liegen auf der Schnittstelle *VirtualDevices*. Enthält dein Gewerk *Heizung* nur solche Gruppen, setze `"virtualDevices": true`. Das Log warnt, wenn Kanäle eines gewählten Gewerks zu keiner aktivierten Schnittstelle gehören.
 - Eine geänderte Gewerke-Zuordnung an der CCU löst kein Event aus: Homebridge neu starten, damit sie übernommen wird.
 
 ## Umstieg von homebridge-homematic
@@ -234,7 +238,7 @@ Außerdem:
 | Im Log `seit … min keine Events` | Callback blockiert oder CCU neu gestartet; das Plugin versucht die Neuanmeldung |
 | Geräte heißen `HmIP-… 00ABC:3` statt nach dem CCU-Namen | *Remote Homematic-Script API* nicht freigegeben oder `useReGaNames` aus |
 | Ein Gerät fehlt | Kanaltyp nicht unterstützt, durch `include`/`exclude` gefiltert oder kein schreibbarer Datenpunkt; mit Debug-Log (`homebridge -D`) prüfen |
-| Mit `functions` erscheint nichts (oder zu wenig) | Gewerk-Name stimmt nicht (das Log listet die vorhandenen Gewerke), Kanäle sind in der CCU nicht dem Gewerk zugeordnet oder die Remote Homematic-Script API (Port 8181) ist nicht freigegeben |
+| Mit `functions` erscheint nichts (oder zu wenig) | Gewerk-Name stimmt nicht (das Log listet die vorhandenen Gewerke), Kanäle sind in der CCU nicht dem Gewerk zugeordnet die Remote Homematic-Script API (Port 8181) ist nicht freigegeben oder das Gewerk enthält nur Heizungsgruppen (`virtualDevices` setzen; das Log warnt dann über Kanäle ohne aktivierte Schnittstelle) |
 | Ein HmIP-Gerät erscheint nur einmal, obwohl es mehrere Kanäle hat | Nur der erste virtuelle Empfängerkanal wird automatisch eingebunden, weitere über `include` |
 | Variable oder CUxD reagiert verzögert | Abfrage per Polling, `pollInterval` verkleinern |
 

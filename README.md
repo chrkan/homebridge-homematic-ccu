@@ -10,7 +10,7 @@ It talks to the CCU via XML-RPC and receives state changes through an event call
 
 **Homebridge v2:** This plugin is built for and works with **Homebridge v2** (tested with Homebridge 2.4.0 on Node.js 22 and 26). It uses the current Homebridge v2 / HAP-NodeJS APIs (`onGet`/`onSet` handlers, `HapStatusError`) and no deprecated calls; the test log shows no deprecation warnings. Homebridge 1.9+ is declared as supported in `engines`, but only v2 is covered by the automated test.
 
-**Status:** early version (0.1.1). The end-to-end test runs against a real Homebridge 2.x and a *simulated* CCU. The plugin has not yet been tested broadly against real hardware. Bug reports with logs are welcome.
+**Status:** early version (0.1.3). The end-to-end test runs against a real Homebridge 2.x and a *simulated* CCU. The plugin has not yet been tested broadly against real hardware. Bug reports with logs are welcome.
 
 ## Contents
 
@@ -45,12 +45,14 @@ It talks to the CCU via XML-RPC and receives state changes through an event call
 | Dimmer (light) | `DIMMER`, `DIMMER_VIRTUAL_RECEIVER` | HM-LC-Dim1T-FM, HmIP-BDT, HmIP-FDT |
 | Blind / shutter (optionally as window) | `BLIND`, `BLIND_VIRTUAL_RECEIVER`, `SHUTTER_VIRTUAL_RECEIVER` | HM-LC-Bl1-FM, HmIP-BROLL, HmIP-FROLL, HmIP-BBL |
 | Contact sensor | `SHUTTER_CONTACT`, `ROTARY_HANDLE_SENSOR`, `ROTARY_HANDLE_TRANSCEIVER` | HM-Sec-SC, HM-Sec-RHS, HmIP-SWDO, HmIP-SRH |
-| Thermostat | `CLIMATECONTROL_RT_TRANSCEIVER`, `HEATING_CLIMATECONTROL_TRANSCEIVER`, `THERMALCONTROL_TRANSMIT` | HM-CC-RT-DN, HmIP-eTRV, HmIP-WTH, HmIP-STH |
+| Thermostat | `CLIMATECONTROL_RT_TRANSCEIVER`, `HEATING_CLIMATECONTROL_TRANSCEIVER`, `THERMALCONTROL_TRANSMIT`, `CLIMATECONTROL_REGULATOR` | HM-CC-RT-DN, HM-CC-TC, HM-TC-IT-WM-W-EU, HmIP-eTRV, HmIP-WTH, HmIP-STH |
 | Switch (via ReGa) | System variables (boolean), CUxD channels | `Presence`, `CUxD.CUX0200001:1` |
 
 The plugin decides which channels to expose based on the parameter description reported by the CCU (for example, only channels with a writable `STATE` or `LEVEL`). The device names in the table are examples of devices that use these channel types, not a verified compatibility list.
 
 **Thermostats:** *Off* corresponds to the minimum temperature, *Heat* is manual mode, *Auto* switches to the automatic schedule. HmIP devices use `CONTROL_MODE`, the HM-CC-RT-DN uses `AUTO_MODE`/`MANU_MODE`. Changes to the target temperature are debounced so that dragging the HomeKit slider does not flood the CCU with commands.
+
+**HM-CC-TC (and compatible wall thermostats):** The device spans two channels. The plugin takes the setpoint from channel 2 (`CLIMATECONTROL_REGULATOR`) and the temperature and humidity from the neighbouring channel 1 (`WEATHER`) and shows them as one thermostat. The device has no valve position and no automatic mode that HomeKit could switch: *Off* sets the minimum of 6 °C, and the heating state is shown as *heating* while the temperature is below the setpoint. In the Gewerke filter and in `include`/`exclude`, use the address of channel 2 (or the device).
 
 **Blinds:** The position is passed through 1:1 (100 % = open). The movement direction comes from `ACTIVITY_STATE` (HmIP) or `WORKING`/`DIRECTION` (HM).
 
@@ -59,7 +61,7 @@ The plugin decides which channels to expose based on the parameter description r
 - **Homebridge v2** (tested with 2.4.0); Homebridge 1.9+ is declared as supported but not covered by the tests. Node.js 20.18 or newer (tested with 22 and 26)
 - A CCU3 or OpenCCU (RaspberryMatic/CCU2 should work the same way)
 - CCU firewall (*Settings > Control panel > Security > Firewall*):
-  - **Homematic XML-RPC API** set to *Full access* or *Restricted access*. With *Restricted access*, add the IP of your Homebridge host and open ports **2001** (RF) and **2010** (HmIP), plus **2000** for wired devices.
+  - **Homematic XML-RPC API** set to *Full access* or *Restricted access*. With *Restricted access*, add the IP of your Homebridge host and open ports **2001** (RF) and **2010** (HmIP), plus **2000** for wired devices and **9292** for heating groups (`virtualDevices`).
   - **Remote Homematic-Script API** for channel names, system variables and CUxD (port **8181**). Without it the plugin still works, but devices are named after type and address.
 - The CCU connects back to Homebridge: TCP port `callbackPort` (default **9190**) must be reachable from the CCU. Keep this in mind with Docker or a firewall on the Homebridge host.
 - Enabled authentication on the CCU (user name/password for XML-RPC and ReGa) is not supported yet.
@@ -105,13 +107,13 @@ If you already have the package file (for example from a GitHub release):
 
 ```bash
 # Homebridge image / hb-service
-sudo hb-service add ./homebridge-homematic-ccu-0.1.1.tgz
+sudo hb-service add ./homebridge-homematic-ccu-0.1.3.tgz
 
 # Homebridge installed globally via npm
-sudo npm install -g ./homebridge-homematic-ccu-0.1.1.tgz
+sudo npm install -g ./homebridge-homematic-ccu-0.1.3.tgz
 ```
 
-Docker (`homebridge/homebridge`): put the package into the `/homebridge` volume and run `cd /homebridge && npm install ./homebridge-homematic-ccu-0.1.1.tgz` inside the container.
+Docker (`homebridge/homebridge`): put the package into the `/homebridge` volume and run `cd /homebridge && npm install ./homebridge-homematic-ccu-0.1.3.tgz` inside the container.
 
 ### Directly from GitHub
 
@@ -157,6 +159,7 @@ Extended example:
 | `bidcosRf` | boolean | `true` | RF devices (port 2001) |
 | `hmipRf` | boolean | `true` | HomeMatic IP (port 2010) |
 | `bidcosWired` | boolean | `false` | Wired devices (port 2000) |
+| `virtualDevices` | boolean | `false` | Heating groups and other virtual devices of the CCU (interface *VirtualDevices*, port 9292) |
 | `useReGaNames` | boolean | `true` | Use channel names from the CCU (port 8181) |
 | `functions` | list | empty | Only expose channels assigned to these trades (*Gewerke*) in the CCU; empty = no trade filter (needs port 8181) |
 | `include` | list | empty | Expose these devices/channels. Without `functions`: only these (empty = all supported). With `functions`: added on top of the trades |
@@ -194,6 +197,7 @@ Use `functions` to expose only the channels that are assigned to certain **trade
 - System variables (`variables`) and CUxD channels (`cuxdSwitches`) are listed explicitly and are not affected by the trade filter.
 - If a trade name is not found, the log lists the trades that exist in the CCU.
 - Reading trades needs the *Remote Homematic-Script API* (port 8181). If it cannot be read, nothing is added by trade, existing accessories are kept and the plugin tries again after 60 seconds.
+- Heating groups of the CCU (addresses like `INT0000001:1`) live on the *VirtualDevices* interface. If your trade *Heating* only contains such groups, set `"virtualDevices": true`. The log warns when channels of a selected trade belong to no enabled interface.
 - Changing a trade assignment on the CCU does not send an event: restart Homebridge to apply it.
 
 ## Migrating from homebridge-homematic
@@ -234,7 +238,7 @@ Also:
 | Log shows `seit … min keine Events` (no events for … min) | Callback blocked or CCU restarted; the plugin tries to re-register |
 | Devices are named like `HmIP-… 00ABC:3` instead of their CCU name | *Remote Homematic-Script API* not enabled, or `useReGaNames` is off |
 | A device is missing | Channel type not supported, filtered by `include`/`exclude`, or no writable data point; check with the debug log (`homebridge -D`) |
-| Nothing (or too little) shows up although `functions` is set | Trade name does not match (the log lists the existing trades), channels are not assigned to the trade in the CCU, or the Remote Homematic-Script API (port 8181) is not enabled |
+| Nothing (or too little) shows up although `functions` is set | Trade name does not match (the log lists the existing trades), channels are not assigned to the trade in the CCU, the Remote Homematic-Script API (port 8181) is not enabled, or the trade only contains heating groups (set `virtualDevices`; the log then warns about channels of no enabled interface) |
 | An HmIP device shows up only once although it has several channels | Only the first virtual receiver channel is added automatically; add others via `include` |
 | A variable or CUxD channel reacts with a delay | They are polled; reduce `pollInterval` |
 
